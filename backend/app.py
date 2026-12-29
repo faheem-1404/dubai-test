@@ -193,7 +193,9 @@ def create_app(data_dir: Path | str | None = None, provider_policy: Any | None =
     @instance.middleware('http')
     async def local_origin(request: Request, call_next):
         origin = request.headers.get('origin')
-        if request.method not in ('GET', 'HEAD', 'OPTIONS') and origin and origin != os.environ.get('PLOTLINE_WEB_ORIGIN') and origin not in ('http://127.0.0.1:5173', 'http://localhost:5173', 'http://127.0.0.1:8000', 'http://localhost:8000', 'http://127.0.0.1:8001'):
+        host = request.headers.get('host', '')
+        same_origin = bool(host and origin in (f'https://{host}', f'http://{host}'))
+        if request.method not in ('GET', 'HEAD', 'OPTIONS') and origin and not same_origin and origin != os.environ.get('PLOTLINE_WEB_ORIGIN') and origin not in ('http://127.0.0.1:5173', 'http://localhost:5173', 'http://127.0.0.1:8000', 'http://localhost:8000', 'http://127.0.0.1:8001'):
             return JSONResponse({'detail': 'This local prototype accepts requests from its own interface only.'}, 403)
         if instance.state.provider_policy is not None:
             with provider_policy_scope(instance.state.provider_policy):
