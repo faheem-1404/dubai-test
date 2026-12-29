@@ -14,6 +14,7 @@ os.environ.setdefault("PLOTLINE_TEST_FIXTURES", "0")
 os.environ.setdefault("PLOTLINE_ENABLE_MODEL_ASSIST", "1")
 os.environ.setdefault("PLOTLINE_ALLOWED_PROVIDERS", "deterministic_fallback,deepseek,groq,gemini")
 
-from backend.app import create_app
+from backend.app import create_app, initialize
 
-app = create_app()
+initialize(Path(os.environ["PLOTLINE_DATA"]))
+app = create_app(data_dir=Path(os.environ["PLOTLINE_DATA"]))
