@@ -7,6 +7,7 @@ continue using their existing, independently controlled synchronous API.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -106,5 +107,8 @@ def start_job(data_dir: Path, project_id: str, revision_id: str | None, goal: st
                 finally:
                     _active.pop(key, None)
 
+    if os.environ.get("VERCEL"):
+        execute()
+        return _read(data_dir, job_id)
     threading.Thread(target=execute, name=f"plotline-investigation-{job_id[:8]}", daemon=True).start()
     return job

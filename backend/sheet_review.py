@@ -5,7 +5,10 @@ import json
 import re
 import struct
 
-import cv2 as cv
+try:
+    import cv2 as cv
+except ImportError:
+    cv = None  # type: ignore[assignment]
 import numpy as np
 import pymupdf as pdf
 
@@ -57,6 +60,8 @@ def decode(record):
     data = base64.b64decode(value[len(prefix):], validate=True)
     if not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) < 24 or max(struct.unpack(">II", data[16:24])) > 2402:
         raise ValueError
+    if cv is None:
+        raise ValueError("Raster sheet registration requires OpenCV (available in local desktop mode).")
     gray = cv.imdecode(np.frombuffer(data, np.uint8), cv.IMREAD_GRAYSCALE)
     if gray is None or min(gray.shape) < 32:
         raise ValueError

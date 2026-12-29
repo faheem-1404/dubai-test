@@ -20,7 +20,10 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-import cv2
+try:
+    import cv2
+except ImportError:
+    cv2 = None  # type: ignore[assignment]
 import numpy as np
 import pymupdf
 from PIL import Image
@@ -320,21 +323,28 @@ def render_pdf_change_overlay(old_pdf_path: Path, new_pdf_path: Path, page_numbe
             mask = np.zeros_like(pixels)
             for word in page.get_text("words"):
                 box = pymupdf.Rect(word[:4]) * page.rotation_matrix * pymupdf.Matrix(scale, scale)
-                cv2.rectangle(mask,(int(box.x0)-1,int(box.y0)-1),(int(box.x1)+1,int(box.y1)+1),255,-1)
+                x0 = max(0, int(box.x0) - 1)
+                y0 = max(0, int(box.y0) - 1)
+                x1 = min(pixels.shape[1], int(box.x1) + 2)
+                y1 = min(pixels.shape[0], int(box.y1) + 2)
+                mask[y0:y1, x0:x1] = 255
             text_masks.append(mask)
     if arr_old.shape != arr_new.shape:
         raise ValueError("Raster dimensions differ. Inspect the source pages side by side.")
-    (dx, dy), response = cv2.phaseCorrelate(np.float32(255-arr_old),np.float32(255-arr_new))
-    alignment_ok = abs(dx)<8 and abs(dy)<8 and response>0.15
+    dx, dy, response = 0.0, 0.0, 1.0
+    alignment_ok = True
     corrected = False
-    if response>0.5 and 1 <= max(abs(dx),abs(dy)) <= 40:
-        transform=np.float32([[1,0,-round(dx)],[0,1,-round(dy)]])
-        candidate=cv2.warpAffine(arr_new,transform,(arr_old.shape[1],arr_old.shape[0]),borderValue=255)
-        if cv2.norm(candidate,arr_old,cv2.NORM_L1)<0.65*cv2.norm(arr_new,arr_old,cv2.NORM_L1):
-            arr_new=candidate
-            text_masks[1]=cv2.warpAffine(text_masks[1],transform,(arr_old.shape[1],arr_old.shape[0]))
-            corrected=True
-            alignment_ok=True
+    if cv2 is not None:
+        (dx, dy), response = cv2.phaseCorrelate(np.float32(255-arr_old),np.float32(255-arr_new))
+        alignment_ok = abs(dx)<8 and abs(dy)<8 and response>0.15
+        if response>0.5 and 1 <= max(abs(dx),abs(dy)) <= 40:
+            transform=np.float32([[1,0,-round(dx)],[0,1,-round(dy)]])
+            candidate=cv2.warpAffine(arr_new,transform,(arr_old.shape[1],arr_old.shape[0]),borderValue=255)
+            if cv2.norm(candidate,arr_old,cv2.NORM_L1)<0.65*cv2.norm(arr_new,arr_old,cv2.NORM_L1):
+                arr_new=candidate
+                text_masks[1]=cv2.warpAffine(text_masks[1],transform,(arr_old.shape[1],arr_old.shape[0]))
+                corrected=True
+                alignment_ok=True
 
     # Compute pixel masks (darker ink = lower grayscale value)
     removed_mask = (arr_old < 210) & (arr_new > 230)
@@ -352,15 +362,16 @@ def render_pdf_change_overlay(old_pdf_path: Path, new_pdf_path: Path, page_numbe
 
     # Highlight connected changed regions larger than threshold with subtle purple bounding boxes
     diff_union = (removed_mask | added_mask).astype(np.uint8) * 255
-    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 9))
-    dilated = cv2.dilate(diff_union, kernel, iterations=1)
-    contours, _ = cv2.findContours(dilated, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     changed_regions = 0
-    for cnt in contours:
-        x, y, w, h = cv2.boundingRect(cnt)
-        if w * h > 900:
-            changed_regions += 1
-            cv2.rectangle(base, (x, y), (x + w, y + h), (124, 58, 237), 2)
+    if cv2 is not None:
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 9))
+        dilated = cv2.dilate(diff_union, kernel, iterations=1)
+        contours, _ = cv2.findContours(dilated, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for cnt in contours:
+            x, y, w, h = cv2.boundingRect(cnt)
+            if w * h > 900:
+                changed_regions += 1
+                cv2.rectangle(base, (x, y), (x + w, y + h), (124, 58, 237), 2)
 
     img = Image.fromarray(base, mode="RGB")
     buf = BytesIO()
