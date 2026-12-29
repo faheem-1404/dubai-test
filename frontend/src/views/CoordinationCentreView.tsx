@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, Send, AlertTriangle, FileText, ShieldAlert, Languages, Copy } from 'lucide-react';
 import type { V2Workspace } from '../types';
 import { api, statusLabel, statusTone } from '../api';
+import { useLang } from '../i18n';
 
 interface Props {
   workspace: V2Workspace;
@@ -39,9 +40,14 @@ export function CoordinationCentreView({ workspace, busy, onSubmitResponse, onCo
   const [overrideReason, setOverrideReason] = useState('');
   const [customText, setCustomText] = useState('');
   const [customDiscipline, setCustomDiscipline] = useState('roads');
+  const { lang } = useLang();
   const [eligibility, setEligibility] = useState<EligibilityResult | null>(null);
-  const [letterLang, setLetterLang] = useState<'en' | 'ar' | 'both'>('both');
+  const [letterLang, setLetterLang] = useState<'en' | 'ar' | 'both'>(lang === 'ar' ? 'ar' : 'both');
   const [copiedLetter, setCopiedLetter] = useState(false);
+
+  useEffect(() => {
+    setLetterLang(lang === 'ar' ? 'ar' : 'both');
+  }, [lang]);
 
   const targetId = selectedFindingId || workspace.findings[0]?.id || '';
   const targetFinding = workspace.findings.find(f => f.id === targetId);

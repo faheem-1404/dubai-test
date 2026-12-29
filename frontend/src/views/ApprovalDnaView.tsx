@@ -72,17 +72,17 @@ export function ApprovalDnaView({ conditions, dependencyPaths = [], hasHistorica
                 <span className="dependency-arrow">→</span>
                 <div><small>Public consequence</small><strong>{String(dp.community_domain || 'Requires review').replace(/_/g,' ')}</strong>{dp.community_status&&<span className={`pl-badge ${statusTone(dp.community_status)}`}>{statusLabel(dp.community_status)}</span>}</div>
               </div>
-              <div className="pl-muted" style={{ fontSize: 14 }}>
-                <strong>Source:</strong> {dp.source_document_name} (rev {dp.referenced_revision}, p.{dp.source_page})
+              <div className="pl-muted" style={{ fontSize: 14, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span><strong>Source:</strong> {dp.source_document_name} (rev {dp.referenced_revision}, p.{dp.source_page})</span>
                 {dp.source_document_id && (
-                  <button className="pl-btn sm" style={{ marginLeft: 8 }} onClick={() => onOpenDoc(dp.source_document_id, dp.source_document_name, dp.source_page)}>
+                  <button className="pl-btn sm" onClick={() => onOpenDoc(dp.source_document_id, dp.source_document_name, dp.source_page)}>
                     <FileText size={11} /> View PDF
                   </button>
                 )}
               </div>
               <div style={{ marginTop: 4 }}>{dp.community_consequence}</div>
               <div className="pl-muted" style={{ fontSize: 14, marginTop: 2 }}>
-                <strong>Required action:</strong> {dp.outstanding_evidence}
+                <strong>Required action:</strong> <span dir="auto">{dp.outstanding_evidence}</span>
               </div>
             </div>
           ))}
@@ -118,8 +118,8 @@ export function ApprovalDnaView({ conditions, dependencyPaths = [], hasHistorica
                       {c.property_key && <div className="pl-mono pl-muted" style={{ fontSize: 14 }}>{c.property_key}</div>}
                     </td>
                     <td>
-                      <div className="pl-quote">{c.supporting_text}</div>
-                      <div className="pl-muted" style={{ fontSize: 14, marginTop: 4 }}>{c.assessment_summary}</div>
+                      <div className="pl-quote" dir="auto">{c.supporting_text}</div>
+                      <div className="pl-muted" dir="auto" style={{ fontSize: 14, marginTop: 4 }}>{c.assessment_summary}</div>
                       {isEditing && onUpdateCondition && (
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
                           <input className="pl-input" style={{ width: 170, padding: '4px 6px' }} value={editProp} onChange={e => setEditProp(e.target.value)} placeholder="property_key" />

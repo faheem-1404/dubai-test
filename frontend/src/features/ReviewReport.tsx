@@ -3,6 +3,7 @@ import { Printer, ShieldCheck, Languages, ClipboardCheck } from 'lucide-react';
 import type { V2Workspace, ChangesResponse, CommunityImpactResponse, AgentRun, ScenarioResult } from '../types';
 import { SiteCanvas } from '../components/SiteCanvas';
 import { api, jsonPost } from '../api';
+import { useLang } from '../i18n';
 
 interface PilotScoreResult {
   is_synthetic_preset: boolean;
@@ -54,10 +55,15 @@ function HashMatrixSvg({ hash }: { hash: string }) {
 }
 
 export function ReviewReport({ workspace, changes, impact, agentRuns, scenario, registers }: { registers?: React.ReactNode; workspace: V2Workspace; changes: ChangesResponse | null; impact: CommunityImpactResponse | null; agentRuns: AgentRun[]; scenario: ScenarioResult | null }) {
+  const { lang } = useLang();
   const [passport, setPassport] = useState<PassportData | null>(null);
-  const [passportLang, setPassportLang] = useState<'en' | 'ar'>('en');
+  const [passportLang, setPassportLang] = useState<'en' | 'ar'>(lang);
   const [pilotScore, setPilotScore] = useState<PilotScoreResult | null>(null);
   const [reviewMinutes, setReviewMinutes] = useState(4.2);
+
+  useEffect(() => {
+    setPassportLang(lang);
+  }, [lang]);
 
   useEffect(() => {
     let cancelled = false;

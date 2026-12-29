@@ -26,7 +26,9 @@ import { ReviewReport } from './features/ReviewReport';
 import type { InvestigationJob } from './features/InvestigationProgress';
 import './workspace.css';
 import {Register, Sheets, Downloads} from './Records';
+import {useLang} from './i18n';
 export function Project({id,tab,setTab}:{id:string;tab:string;setTab:(s:string)=>void}) {
+const {lang,setLang}=useLang();
 const activeProjectId=id;
 
 const alive=useRef(true);
@@ -200,9 +202,25 @@ return <div className={'view-'+tab}>
 {tab==='coordination' && <Register id={id} kind="issue"/>}
 {tab==='dna' && <Register key={conditions.map(c=>c.id+':'+c.verification_state).join(',')} id={id} kind="requirement"  onSaved={()=>void act(()=>refreshAll())}/>}
 
-{tab==='settings' && <section className="pl-card">
+{tab==='settings' && <>
+<section className="pl-card">
   <div className="pl-card-head">
-    <h1>Analysis settings</h1>
+    <h1>Interface language</h1>
+    <span className="pl-badge ok no-translate">{lang==='ar'?'العربية (دبي · RTL)':'English (EN · LTR)'}</span>
+  </div>
+  <p>Choose English or Arabic (UAE / Dubai) for the entire workspace. Switching to Arabic enables right-to-left (RTL) layout.</p>
+  <div style={{display:'flex',gap:10,flexWrap:'wrap',marginTop:14}}>
+    <button type="button" className={`pl-btn no-translate ${lang==='en'?'primary':''}`} aria-pressed={lang==='en'} onClick={()=>setLang('en')}>
+      English (EN)
+    </button>
+    <button type="button" className={`pl-btn no-translate ${lang==='ar'?'primary':''}`} aria-pressed={lang==='ar'} onClick={()=>setLang('ar')}>
+      العربية (الإمارات / دبي)
+    </button>
+  </div>
+</section>
+<section className="pl-card">
+  <div className="pl-card-head">
+    <h2>Analysis settings</h2>
     <span className={`pl-badge ${['deepseek','groq','gemini'].some(p=>workspace.ai_provider.credentials_available?.[p]) ? 'ok' : 'neutral'}`}>
       {['deepseek','groq','gemini'].some(p=>workspace.ai_provider.credentials_available?.[p])
         ? 'Configured: ' + ['deepseek','groq','gemini'].filter(p=>workspace.ai_provider.credentials_available?.[p]).map(p=>p==='deepseek'?'DeepSeek':p==='groq'?'Groq':'Gemini').join(', ')
@@ -240,7 +258,8 @@ return <div className={'view-'+tab}>
       ))}
     </div>
   </div>
-</section>}
+</section>
+</>}
               {tab === 'workspace' && (
                 <DesignWorkspaceView
                   key={workspace.project.id}
