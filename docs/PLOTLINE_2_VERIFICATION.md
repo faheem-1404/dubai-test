@@ -1,0 +1,11 @@
+# Verification
+
+The production frontend built with TypeScript and Vite. The updated tests/browser_launcher_smoke.py starts an isolated server with a deliberately occupied preferred port, checks initial empty state, creates Harbour Court, saves a PNG, imports two generated vector PDFs, checks for an undeclared change, runs a local job, opens the domain views, saves an issue and requirement with PDF evidence, verifies nonempty CSV and JSON downloads, prints A4, reloads settings, archives, restores and reopens the project. The test checks page errors and horizontal overflow at six desktop widths. These controlled inputs do not establish accuracy on arbitrary plans.
+
+The full engine run passed 253 tests. It started before the final changes. A separate clean PlotBench run passed all 103 cases. After the final changes, 30 tests passed in the targeted run covering tests.test_clean_project, tests.test_review_flow, tests.test_nvidia_provider, tests.test_investigation_jobs, tests.test_workflow, tests.test_pdf_vector_ingestion and tests.test_agent_planning with PLOTLINE_TEST_FIXTURES=1. The clean test overrides the fixture flag. TestClient emitted a deprecation warning. The targeted tests overlap the full suite. The older browser_e2e.py and browser_report_smoke.py still expect the previous demonstration UI. Use the updated launcher smoke for this version.
+
+The final Chrome run also exercised every tab before a baseline, calibration and trace saving, saved alignment after reload, two different PDF page numbers including a cover sheet, linked navigation, overlay retrieval, inspector resizing, activity search and direct creation into Drawings. A separate API test promoted a traced boundary as the first baseline.
+
+Screenshots and report are under docs/audit_screenshots/plotline_2. Reflow captures approximate 125% and 150% through reduced CSS viewport dimensions. They do not test native browser zoom.
+
+One NVIDIA attempt in this pass failed at the network layer without an HTTP status or generation. Counting the previous managed call and subsequent user probe leaves 12 of 15 additional attempts if no separate usage occurred. The original HTTP 410 cause is unconfirmed. No user documents were transmitted.
