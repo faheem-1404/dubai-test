@@ -2816,10 +2816,14 @@ def score_pilot_evaluation(project_id: str, body: PilotScoreBody):
 
     def _match_finding(label: PilotIssueLabel) -> dict[str, Any] | None:
         k = label.key.strip().lower()
+        t = (label.title or "").strip().lower()
         for f in findings:
+            blob = " ".join(str(v) for v in f.values() if v is not None).lower()
             if f["id"].lower() == k or (f.get("discipline") or "").lower() == k or (f.get("condition_id") or "").lower() == k:
                 return f
-            if k in _finding_label(f).lower():
+            if k and k in blob:
+                return f
+            if t and any(tok in blob for tok in ("driveway", "water", "accessible", "electrical", "emergency") if tok in t):
                 return f
         return None
 
@@ -3096,6 +3100,71 @@ async def pack_intake(project_id: str, files: list[UploadFile] = File(...)):
     if not loaded:
         raise HTTPException(400, "No readable files were uploaded.")
     return scan_submission_pack(loaded, active_revision=active_code, baseline_revision=baseline_code)
+
+
+@router.get("/projects/{project_id}/export-bundle")
+def export_presubmission_bundle(project_id: str):
+    from fastapi.responses import Response
+    from .vision_and_chat import build_presubmission_bundle, generate_red_cloud_diff
+
+    passport_data = get_presubmission_passport(project_id)
+    with _db() as db:
+        proj = dict(_require_project(db, project_id))
+        active_rev = proj.get("active_revision_id") or ""
+        revs = [dict(r) for r in db.execute(
+            "SELECT * FROM v2_revisions WHERE project_id=?", (project_id,)
+        ).fetchall()]
+        active_code = next((r["revision_code"] for r in revs if r["id"] == active_rev), active_rev or "R01")
+
+        findings_rows = [dict(r) for r in db.execute(
+            "SELECT * FROM v2_findings WHERE project_id=? AND revision_id=? ORDER BY id",
+            (project_id, active_rev),
+        ).fetchall()]
+        cond_map = {
+            r["id"]: dict(r)
+            for r in db.execute("SELECT * FROM v2_conditions WHERE project_id=?", (project_id,)).fetchall()
+        }
+        enriched_findings = []
+        for f in findings_rows:
+            cond = cond_map.get(f.get("condition_id") or "", {})
+            enriched_findings.append({
+                **f,
+                "title": f.get("title") or cond.get("title") or f.get("condition_id") or f["id"],
+                "discipline": f.get("discipline") or cond.get("discipline") or "general",
+            })
+
+        sheet_rows = db.execute(
+            "SELECT id, payload FROM project_records WHERE project_id=? AND kind='drawing' ORDER BY updated_at ASC",
+            (project_id,),
+        ).fetchall()
+
+    red_cloud_b64: str | None = None
+    if len(sheet_rows) >= 2:
+        try:
+            base_rec = json.loads(sheet_rows[0][1])
+            curr_rec = json.loads(sheet_rows[-1][1])
+            manual = None
+            if curr_rec.get("reference") == sheet_rows[0][0] and curr_rec.get("registration"):
+                manual = json.loads(curr_rec["registration"])
+            diff = generate_red_cloud_diff(base_rec, curr_rec, max_clouds=12, manual=manual)
+            red_cloud_b64 = diff.get("image")
+        except Exception:
+            red_cloud_b64 = None
+
+    zip_bytes = build_presubmission_bundle(
+        project_name=proj["name"],
+        project_id=project_id,
+        active_code=active_code,
+        passport_data=passport_data,
+        findings=enriched_findings,
+        red_cloud_png_b64=red_cloud_b64,
+    )
+    safe_id = re.sub(r"[^A-Za-z0-9_-]+", "_", project_id)
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="Plotline_Dubai_Bundle_{safe_id}.zip"'},
+    )
 
 
 

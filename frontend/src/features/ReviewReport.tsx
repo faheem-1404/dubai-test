@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Printer, ShieldCheck, Languages, ClipboardCheck } from 'lucide-react';
+import { Printer, ShieldCheck, Languages, ClipboardCheck, Archive } from 'lucide-react';
 import type { V2Workspace, ChangesResponse, CommunityImpactResponse, AgentRun, ScenarioResult } from '../types';
 import { SiteCanvas } from '../components/SiteCanvas';
 import { api, jsonPost } from '../api';
@@ -14,6 +14,14 @@ interface PilotScoreResult {
   minutes_saved: number;
   speedup_factor: number;
   total_expected_issues: number;
+  breakdown?: Array<{
+    key: string;
+    title: string;
+    important: boolean;
+    expected_status: string;
+    plotline_status: string;
+    outcome: 'matched' | 'missed' | 'incorrectly_cleared';
+  }>;
   note: string;
 }
 
@@ -60,6 +68,8 @@ export function ReviewReport({ workspace, changes, impact, agentRuns, scenario, 
   const [passportLang, setPassportLang] = useState<'en' | 'ar'>(lang);
   const [pilotScore, setPilotScore] = useState<PilotScoreResult | null>(null);
   const [reviewMinutes, setReviewMinutes] = useState(4.2);
+  const [engineerInput, setEngineerInput] = useState('');
+  const [pilotError, setPilotError] = useState('');
 
   useEffect(() => {
     setPassportLang(lang);
@@ -76,10 +86,39 @@ export function ReviewReport({ workspace, changes, impact, agentRuns, scenario, 
     return () => { cancelled = true; };
   }, [workspace.project.id, workspace.project.active_revision_id, workspace.findings.length]);
 
-  const recalcPilot = () => {
-    api<PilotScoreResult>(`/api/v2/projects/${workspace.project.id}/pilot-score`, jsonPost({ minutes: reviewMinutes, manual_baseline_minutes: 45 }))
+  const recalcPilot = (customLines?: string) => {
+    setPilotError('');
+    const raw = (customLines !== undefined ? customLines : engineerInput).trim();
+    const parsedIssues = raw
+      ? raw
+          .split('\n')
+          .map(line => line.trim())
+          .filter(Boolean)
+          .map((line, idx) => {
+            const parts = line.split('|').map(s => s.trim());
+            const title = parts[0] || `Issue ${idx + 1}`;
+            const key = parts[1] || title;
+            const expected = (parts[2] || 'open').toLowerCase() === 'resolved' ? 'resolved' : 'open';
+            const important = (parts[3] || 'important').toLowerCase() !== 'minor';
+            return { key, title, important, expected_status: expected };
+          })
+      : undefined;
+    api<PilotScoreResult>(
+      `/api/v2/projects/${workspace.project.id}/pilot-score`,
+      jsonPost({ minutes: reviewMinutes, manual_baseline_minutes: 45, ...(parsedIssues ? { issues: parsedIssues } : {}) }),
+    )
       .then(setPilotScore)
-      .catch(() => {});
+      .catch(e => setPilotError(e instanceof Error ? e.message : 'Unable to score checklist.'));
+  };
+
+  const loadSampleEngineerList = () => {
+    const sample = [
+      'Accessible Pedestrian Route requires reassessment | COND-ACC-01 | open | important',
+      'Main Vehicle Driveway requires reassessment | COND-RTA-01 | open | important',
+      'Water Corridor requires reassessment | COND-UTIL-01 | open | important',
+    ].join('\n');
+    setEngineerInput(sample);
+    recalcPilot(sample);
   };
 
   const active = workspace.active_revision;
@@ -88,6 +127,9 @@ export function ReviewReport({ workspace, changes, impact, agentRuns, scenario, 
   return <article className="review-report">
     <div className="report-toolbar no-print" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
       <button className="pl-btn primary" onClick={() => window.print()}><Printer size={16}/> Print / Save PDF</button>
+      <a className="pl-btn" href={`/api/v2/projects/${workspace.project.id}/export-bundle`} download>
+        <Archive size={16} /> Download Pre-Submission Bundle (.zip)
+      </a>
       {passport && (
         <button className="pl-btn" onClick={() => setPassportLang(l => l === 'en' ? 'ar' : 'en')}>
           <Languages size={16} /> {passportLang === 'en' ? 'عرض بالعربية (AR)' : 'Switch to English (EN)'}
@@ -145,13 +187,60 @@ export function ReviewReport({ workspace, changes, impact, agentRuns, scenario, 
             <div className="pl-muted" style={{ fontSize: 12 }}>vs. {pilotScore.manual_baseline_minutes} min manual ({pilotScore.speedup_factor}× faster)</div>
           </div>
         </div>
-        <div className="no-print" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 }}>
+        <div className="no-print" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontSize: 14 }}>
             Recorded review minutes:
             <input type="number" step="0.5" min="0.5" max="240" value={reviewMinutes} onChange={e => setReviewMinutes(Number(e.target.value) || 1)} style={{ width: 80 }} />
           </label>
-          <button type="button" className="pl-btn sm" onClick={recalcPilot}>Update Scorecard</button>
+          <button type="button" className="pl-btn sm" onClick={() => recalcPilot()}>Update Scorecard</button>
         </div>
+        <details className="no-print" style={{ marginTop: 8, marginBottom: 8 }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 14, color: 'var(--accent)' }}>
+            Compare against independent engineer checklist (Pilot Ground-Truth Evaluator)
+          </summary>
+          <div style={{ marginTop: 10, padding: 12, background: 'var(--surface-alt)', border: '1px solid var(--border)', borderRadius: 8 }}>
+            <p className="pl-muted" style={{ fontSize: 13.5, marginBottom: 8 }}>
+              Enter one engineer-identified issue per line as <code>Title | Condition/Keyword | open or resolved | important or minor</code> to score Plotline against an independent consultant review.
+            </p>
+            <textarea
+              className="pl-textarea"
+              rows={4}
+              value={engineerInput}
+              onChange={e => setEngineerInput(e.target.value)}
+              placeholder="Water Corridor requires reassessment | COND-UTIL-01 | open | important"
+              style={{ marginBottom: 8 }}
+            />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="pl-btn sm primary" onClick={() => recalcPilot()}>Score Plotline vs. Engineer</button>
+              <button type="button" className="pl-btn sm" onClick={loadSampleEngineerList}>Load sample Dubai engineer checklist (3 issues)</button>
+              {engineerInput && <button type="button" className="pl-btn sm" onClick={() => { setEngineerInput(''); recalcPilot(''); }}>Reset to preset</button>}
+            </div>
+            {pilotError && <p role="alert" style={{ marginTop: 8 }}>{pilotError}</p>}
+            {pilotScore.breakdown && pilotScore.breakdown.length > 0 && (
+              <div className="pl-table-wrap" style={{ marginTop: 10 }}>
+                <table className="pl-table">
+                  <thead>
+                    <tr><th>Engineer Issue</th><th>Expected</th><th>Plotline Status</th><th>Outcome</th></tr>
+                  </thead>
+                  <tbody>
+                    {pilotScore.breakdown.map((b, i) => (
+                      <tr key={`${b.key}-${i}`}>
+                        <td>{b.title}</td>
+                        <td>{b.expected_status}</td>
+                        <td>{b.plotline_status}</td>
+                        <td>
+                          <span className={`pl-badge ${b.outcome === 'matched' ? 'ok' : 'err'}`}>
+                            {b.outcome === 'matched' ? 'Matched' : b.outcome === 'missed' ? 'Missed' : 'Incorrectly cleared'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </details>
         <p className="pl-muted" style={{ margin: 0, fontSize: 13 }}>{pilotScore.note}</p>
       </section>
     )}

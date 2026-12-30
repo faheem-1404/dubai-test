@@ -9,11 +9,13 @@ user explicitly selects a configured provider.
 from __future__ import annotations
 
 import base64
+import csv
 import io
 import json
 import math
 import os
 import re
+import zipfile
 from typing import Any
 
 import httpx
@@ -700,3 +702,121 @@ def run_copilot_chat(
             else f"AI-assisted response via {provider.upper()} grounded in project records — engineer confirmation required."
         ),
     }
+
+
+def build_presubmission_bundle(
+    project_name: str,
+    project_id: str,
+    active_code: str,
+    passport_data: dict[str, Any],
+    findings: list[dict[str, Any]],
+    red_cloud_png_b64: str | None = None,
+) -> bytes:
+    """Build a single downloadable .zip Pre-Submission Bundle (Passport, Checklist CSV, EN/AR Drafts, Red-Cloud PNG)."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        # 1. Tamper-evident SHA-256 Readiness Passport JSON
+        zf.writestr(
+            "01_Readiness_Passport_SHA256.json",
+            json.dumps(passport_data, indent=2, ensure_ascii=False),
+        )
+
+        # 2. Pre-Submission Checklist CSV (What changed · Evidence · Whom to ask)
+        csv_buf = io.StringIO()
+        writer = csv.writer(csv_buf)
+        writer.writerow(["Finding ID", "What Changed / Flagged", "Discipline", "Status", "Exact Source Evidence", "Whom to Ask"])
+        for f in findings:
+            hay = f"{f.get('discipline','')} {f.get('title','')} {f.get('reason_for_reassessment','')}".lower()
+            whom = (
+                "DEWA (Infrastructure NOC)"
+                if any(w in hay for w in ("util", "water", "elec", "dewa", "pipe", "11kv"))
+                else "RTA (Right-of-Way & Access)"
+            )
+            src = f"{f.get('source_document_name') or 'Active revision'} p.{f.get('source_page') or 1}"
+            writer.writerow([
+                f.get("id", ""),
+                f.get("title") or f.get("condition_id") or f.get("id", ""),
+                f.get("discipline", "general"),
+                f.get("verification_status", "open"),
+                src,
+                whom,
+            ])
+        zf.writestr("02_Pre_Submission_Checklist.csv", csv_buf.getvalue())
+
+        # 3. Bilingual RTA Clarification Draft
+        rta_items = [
+            f"- {f.get('title') or f.get('id')} ({f.get('reason_for_reassessment') or 'review required'})"
+            for f in findings
+            if not any(w in f"{f.get('discipline','')} {f.get('title','')}".lower() for w in ("util", "water", "elec", "dewa"))
+        ] or ["- Confirm revised driveway / right-of-way alignment against active drawings."]
+        rta_draft = (
+            "[DRAFT ONLY — NOT AN OFFICIAL SUBMISSION OR AUTHORITY APPROVAL]\n\n"
+            f"Subject: Pre-Submission Clarification Request — {project_name} ({active_code})\n"
+            "To: Roads and Transport Authority (RTA) — Right-of-Way & Access Liaison\n"
+            f"Passport SHA-256: {passport_data.get('bundle_sha256', '')}\n\n"
+            "Dear RTA Team,\n"
+            f"Prior to submitting updated revision {active_code} via Dubai Municipality Single Window, "
+            "please confirm in writing whether earlier RTA Design/Construction NOC drawings remain valid "
+            "or require reassessment under Administrative Resolution No. 273 of 2025:\n"
+            + "\n".join(rta_items)
+            + "\n\n---\n\n"
+            "[مسودة فقط — ليست تقديماً رسمياً ولا موافقة حكومية]\n\n"
+            f"الموضوع: طلب استيضاح قبل التقديم — {project_name} ({active_code})\n"
+            "إلى: هيئة الطرق والمواصلات (RTA) — قسم حرم الطريق والمداخل\n"
+            "السادة فريق هيئة الطرق والمواصلات المحترمين،\n"
+            f"قبل تقديم النسخة المحدّثة ({active_code}) عبر النافذة الموحدة لبلدية دبي، يرجى التأكيد خطياً "
+            "عمّا إذا كانت شهادة عدم الممانعة والمخططات السابقة لا تزال سارية أم تتطلب إعادة تقييم "
+            "بموجب القرار الإداري رقم 273 لسنة 2025.\n"
+        )
+        zf.writestr("03_RTA_Clarification_Draft_EN_AR.txt", rta_draft)
+
+        # 4. Bilingual DEWA Clarification Draft
+        dewa_items = [
+            f"- {f.get('title') or f.get('id')} ({f.get('reason_for_reassessment') or 'subsurface clearance unverified'})"
+            for f in findings
+            if any(w in f"{f.get('discipline','')} {f.get('title','')}".lower() for w in ("util", "water", "elec", "dewa"))
+        ] or ["- Confirm subsurface water main / 11kV cable clearance and invert depth survey requirements."]
+        dewa_draft = (
+            "[DRAFT ONLY — NOT AN OFFICIAL SUBMISSION OR AUTHORITY APPROVAL]\n\n"
+            f"Subject: Pre-Submission Utility NOC Check — {project_name} ({active_code})\n"
+            "To: Dubai Electricity and Water Authority (DEWA) — Infrastructure NOC Liaison\n"
+            f"Passport SHA-256: {passport_data.get('bundle_sha256', '')}\n\n"
+            "Dear DEWA Team,\n"
+            f"Following design revision {active_code}, Plotline flagged potential 2D proximity/overlap "
+            "with utility corridors (vertical invert depth remains unverified in 2D plans). "
+            "Please advise whether a revised DEWA Infrastructure NOC or trial-pit survey is required:\n"
+            + "\n".join(dewa_items)
+            + "\n\n---\n\n"
+            "[مسودة فقط — ليست تقديماً رسمياً ولا موافقة حكومية]\n\n"
+            f"الموضوع: استيضاح شهادة عدم الممانعة للمرافق — {project_name} ({active_code})\n"
+            "إلى: هيئة كهرباء ومياه دبي (DEWA) — قسم شهادات عدم الممانعة للبنية التحتية\n"
+            "السادة فريق هيئة كهرباء ومياه دبي المحترمين،\n"
+            f"عقب التعديل الهندسي ({active_code})، رصد النظام تقارباً ثنائي الأبعاد مع مسارات المرافق "
+            "(مع عدم التحقق من العمق الرأسي). يرجى الإفادة عمّا إذا كانت الموافقة السابقة لا تزال سارية "
+            "أم يلزم تقديم طلب شهادة عدم ممانعة محدّث.\n"
+        )
+        zf.writestr("04_DEWA_Clarification_Draft_EN_AR.txt", dewa_draft)
+
+        # 5. Optional Dubai ZA-DC-T-120 Red-Cloud Diff PNG (when 2+ sheets exist)
+        if red_cloud_png_b64:
+            raw_b64 = red_cloud_png_b64.split(",", 1)[1] if "," in red_cloud_png_b64 else red_cloud_png_b64
+            zf.writestr("05_Dubai_ZA-DC-T-120_RedCloud_Diff.png", base64.b64decode(raw_b64))
+
+        # 6. Manifest README
+        manifest = (
+            f"PLOTLINE PRE-SUBMISSION BUNDLE — {project_name} ({project_id})\n"
+            f"Active Revision: {active_code}\n"
+            f"Passport Short Code: {passport_data.get('short_code', '')}\n"
+            f"Bundle SHA-256: {passport_data.get('bundle_sha256', '')}\n\n"
+            "Included Files:\n"
+            "  01_Readiness_Passport_SHA256.json   — Tamper-evident EN/AR readiness summary\n"
+            "  02_Pre_Submission_Checklist.csv     — What changed, exact evidence, whom to ask\n"
+            "  03_RTA_Clarification_Draft_EN_AR.txt — Bilingual RTA clarification draft\n"
+            "  04_DEWA_Clarification_Draft_EN_AR.txt — Bilingual DEWA clarification draft\n"
+            + ("  05_Dubai_ZA-DC-T-120_RedCloud_Diff.png — Auto-clouded visual revision diff\n" if red_cloud_png_b64 else "")
+            + "\nDISCLAIMER: Preliminary pre-submission reconciliation pack only. "
+            "Plotline does NOT issue official RTA, DEWA, or Dubai Municipality approvals.\n"
+        )
+        zf.writestr("README_SUBMISSION_MANIFEST.txt", manifest)
+
+    return buf.getvalue()
