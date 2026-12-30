@@ -177,16 +177,26 @@ def push_snapshot(data_dir: Path, *, client: httpx.Client | None = None) -> dict
         owns_client = client is None
         http = client or httpx.Client(timeout=25.0)
         try:
+            put_headers = _headers({
+                "content-type": "application/gzip",
+                "x-add-random-suffix": "0",
+                "x-allow-overwrite": "1",
+                "x-cache-control-max-age": "0",
+                "x-vercel-blob-access": "private",
+            })
             resp = http.put(
                 f"{BLOB_API_BASE}/{SNAPSHOT_PATH}",
                 content=payload,
-                headers=_headers({
-                    "content-type": "application/gzip",
-                    "x-add-random-suffix": "0",
-                    "x-allow-overwrite": "1",
-                    "x-cache-control-max-age": "0",
-                }),
+                headers=put_headers,
             )
+            # Automatically support public Blob stores too if the store rejects private access
+            if resp.status_code == 400 and "public store" in resp.text.lower():
+                put_headers["x-vercel-blob-access"] = "public"
+                resp = http.put(
+                    f"{BLOB_API_BASE}/{SNAPSHOT_PATH}",
+                    content=payload,
+                    headers=put_headers,
+                )
             if resp.status_code not in (200, 201):
                 _last_push_status = {"synced": False, "reason": f"put_http_{resp.status_code}", "detail": resp.text[:160]}
                 return _last_push_status
