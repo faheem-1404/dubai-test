@@ -81,7 +81,12 @@ const failed=<T,>(name:string,value:T)=>(e:Error)=>{failures.push(name+' unavail
     setMemory(mem);
     setRegulatory(reg);
     setScenario(scns.find(s => s.base_revision_id === ws.active_revision?.id) ?? null);
-    setError(failures.join(' · '));
+    const missingProject = failures.some(f => f.includes('not found'));
+    setError(
+      missingProject
+        ? `Project '${pid}' was not found on this serverless instance. Connect Vercel Blob (BLOB_READ_WRITE_TOKEN) in Vercel Dashboard → Storage → Blob and redeploy for persistent cloud storage.`
+        : failures.join(' · '),
+    );
   }
 
   useEffect(() => {

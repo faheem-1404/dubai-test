@@ -122,11 +122,13 @@ export function CopilotChat({ workspace, onOpenDoc }: Props) {
           aria-label={isAr ? 'فتح مساعد بلوت لاين' : 'Open Plotline Copilot'}
           style={{
             position: 'fixed',
-            bottom: 22,
-            insetInlineEnd: 24,
+            bottom: 16,
+            insetInlineEnd: 16,
             zIndex: 45,
             borderRadius: 999,
-            padding: '11px 18px',
+            padding: '10px 15px',
+            fontSize: 14,
+            maxWidth: 'calc(100vw - 96px)',
             boxShadow: '0 8px 24px rgba(16, 27, 49, 0.24)',
           }}
         >

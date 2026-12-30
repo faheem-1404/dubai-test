@@ -24,7 +24,17 @@ API_VERSION = "7"
 _sync_lock = threading.RLock()
 _last_remote_marker: str | None = None
 _last_check_ts: float = 0.0
-_MIN_CHECK_INTERVAL_S = 0.8
+_MIN_CHECK_INTERVAL_S = 0.25
+_last_pull_status: dict[str, Any] = {"synced": False, "reason": "not_run"}
+_last_push_status: dict[str, Any] = {"synced": False, "reason": "not_run"}
+
+
+def get_sync_status() -> dict[str, Any]:
+    return {
+        "blob_enabled": is_blob_enabled(),
+        "last_pull": _last_pull_status,
+        "last_push": _last_push_status,
+    }
 
 
 def is_blob_enabled() -> bool:
@@ -101,9 +111,10 @@ def _extract_snapshot_bytes(data_dir: Path, raw: bytes) -> None:
 
 def pull_if_newer(data_dir: Path, *, force: bool = False, client: httpx.Client | None = None) -> dict[str, Any]:
     """Pull the latest snapshot from Vercel Blob if another container wrote a newer one."""
-    global _last_remote_marker, _last_check_ts
+    global _last_remote_marker, _last_check_ts, _last_pull_status
     if not is_blob_enabled():
-        return {"synced": False, "reason": "disabled"}
+        _last_pull_status = {"synced": False, "reason": "disabled"}
+        return _last_pull_status
 
     with _sync_lock:
         now = time.monotonic()
@@ -120,28 +131,35 @@ def pull_if_newer(data_dir: Path, *, force: bool = False, client: httpx.Client |
             )
             _last_check_ts = time.monotonic()
             if resp.status_code != 200:
-                return {"synced": False, "reason": f"list_http_{resp.status_code}"}
+                _last_pull_status = {"synced": False, "reason": f"list_http_{resp.status_code}"}
+                return _last_pull_status
             blobs = resp.json().get("blobs") or []
             target = next((b for b in blobs if b.get("pathname") == SNAPSHOT_PATH), None)
             if not target:
-                return {"synced": False, "reason": "no_remote_snapshot"}
+                _last_pull_status = {"synced": False, "reason": "no_remote_snapshot"}
+                return _last_pull_status
 
             marker = f"{target.get('uploadedAt') or ''}:{target.get('size') or ''}:{target.get('etag') or ''}"
             if not force and marker == _last_remote_marker and (data_dir / "plotline.sqlite3").is_file():
-                return {"synced": False, "reason": "up_to_date", "marker": marker}
+                _last_pull_status = {"synced": False, "reason": "up_to_date", "marker": marker}
+                return _last_pull_status
 
             dl_url = target.get("downloadUrl") or target.get("url")
             if not dl_url:
-                return {"synced": False, "reason": "missing_url"}
+                _last_pull_status = {"synced": False, "reason": "missing_url"}
+                return _last_pull_status
             dl = http.get(dl_url, headers={"Authorization": f"Bearer {_token()}"})
             if dl.status_code != 200:
-                return {"synced": False, "reason": f"download_http_{dl.status_code}"}
+                _last_pull_status = {"synced": False, "reason": f"download_http_{dl.status_code}"}
+                return _last_pull_status
 
             _extract_snapshot_bytes(data_dir, dl.content)
             _last_remote_marker = marker
-            return {"synced": True, "direction": "pull", "bytes": len(dl.content), "marker": marker}
+            _last_pull_status = {"synced": True, "direction": "pull", "bytes": len(dl.content), "marker": marker}
+            return _last_pull_status
         except Exception as exc:
-            return {"synced": False, "reason": f"error:{type(exc).__name__}"}
+            _last_pull_status = {"synced": False, "reason": f"error:{type(exc).__name__}"}
+            return _last_pull_status
         finally:
             if owns_client:
                 http.close()
@@ -149,9 +167,10 @@ def pull_if_newer(data_dir: Path, *, force: bool = False, client: httpx.Client |
 
 def push_snapshot(data_dir: Path, *, client: httpx.Client | None = None) -> dict[str, Any]:
     """Push the local SQLite database + PDFs snapshot to Vercel Blob."""
-    global _last_remote_marker, _last_check_ts
+    global _last_remote_marker, _last_check_ts, _last_push_status
     if not is_blob_enabled():
-        return {"synced": False, "reason": "disabled"}
+        _last_push_status = {"synced": False, "reason": "disabled"}
+        return _last_push_status
 
     with _sync_lock:
         payload = _build_snapshot_bytes(data_dir)
@@ -169,13 +188,16 @@ def push_snapshot(data_dir: Path, *, client: httpx.Client | None = None) -> dict
                 }),
             )
             if resp.status_code not in (200, 201):
-                return {"synced": False, "reason": f"put_http_{resp.status_code}"}
+                _last_push_status = {"synced": False, "reason": f"put_http_{resp.status_code}", "detail": resp.text[:160]}
+                return _last_push_status
             meta = resp.json() if resp.content else {}
             _last_remote_marker = f"{meta.get('uploadedAt') or ''}:{len(payload)}:{meta.get('etag') or ''}"
             _last_check_ts = time.monotonic()
-            return {"synced": True, "direction": "push", "bytes": len(payload), "url": meta.get("url")}
+            _last_push_status = {"synced": True, "direction": "push", "bytes": len(payload)}
+            return _last_push_status
         except Exception as exc:
-            return {"synced": False, "reason": f"error:{type(exc).__name__}"}
+            _last_push_status = {"synced": False, "reason": f"error:{type(exc).__name__}"}
+            return _last_push_status
         finally:
             if owns_client:
                 http.close()
