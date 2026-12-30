@@ -27,6 +27,8 @@ import type { InvestigationJob } from './features/InvestigationProgress';
 import './workspace.css';
 import {Register, Sheets, Downloads} from './Records';
 import {useLang} from './i18n';
+import {CopilotChat} from './components/CopilotChat';
+import {ImageAndCloudTools} from './components/ImageAndCloudTools';
 export function Project({id,tab,setTab}:{id:string;tab:string;setTab:(s:string)=>void}) {
 const {lang,setLang}=useLang();
 const activeProjectId=id;
@@ -198,7 +200,8 @@ return <div className={'view-'+tab}>
 {['queued','running'].includes(job.status)&&<button className="pl-btn" onClick={()=>void api('/api/v2/projects/'+id+'/agent/jobs/'+job.id+'/cancel',{method:'POST'}).catch(e=>setError(String(e)))}>Cancel review</button>}</>}
 {agentRuns.filter(r=>r.revision_id===workspace.active_revision?.id).slice(0,1).map(run=><div key={run.id}><strong>{run.goal}</strong><p>{run.final_assessment?.outcome}</p><details><summary>Review steps</summary>{run.steps.map(step=><p key={step.step}>{step.summary}</p>)}</details><button className="pl-btn" onClick={()=>setTab('workspace')}>Inspect drawings</button></div>)}</details>}
 {tab==='overview' && <OverviewView workspace={workspace} onNavigate={setTab} changes={changes}/>}
-{tab==='workspace' && <Sheets id={id} onRefresh={()=>void act(()=>refreshAll())}/>}
+{tab==='workspace' && <><Sheets id={id} onRefresh={()=>void act(()=>refreshAll())}/><ImageAndCloudTools projectId={id}/></>}
+{workspace && <CopilotChat workspace={workspace} onOpenDoc={(docId, title, page = 1) => setPdfModal({ id: docId, title, page })} />}
 {tab==='coordination' && <Register id={id} kind="issue"/>}
 {tab==='dna' && <Register key={conditions.map(c=>c.id+':'+c.verification_state).join(',')} id={id} kind="requirement"  onSaved={()=>void act(()=>refreshAll())}/>}
 

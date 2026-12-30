@@ -2883,3 +2883,219 @@ def score_pilot_evaluation(project_id: str, body: PilotScoreBody):
     }
 
 
+# ---------------------------------------------------------------------------
+# Plotline Copilot Chat, PNG/JPEG Analyzer, Dubai Red-Cloud Diff & Pack Intake
+# ---------------------------------------------------------------------------
+
+class CopilotChatBody(BaseModel):
+    message: str = Field(min_length=1, max_length=3000)
+    history: list[dict[str, str]] = Field(default_factory=list)
+    provider: Literal["deterministic_fallback", "deepseek", "groq", "gemini"] = "deterministic_fallback"
+    lang: Literal["en", "ar"] = "en"
+    attach_sheet_id: str | None = None
+
+
+class RedCloudDiffBody(BaseModel):
+    baseline: str
+    current: str
+    max_clouds: int = Field(default=12, ge=1, le=30)
+
+
+@router.post("/projects/{project_id}/chat")
+def copilot_chat(project_id: str, body: CopilotChatBody):
+    from .vision_and_chat import run_copilot_chat
+
+    with _db() as db:
+        proj = dict(_require_project(db, project_id))
+        active_rev = proj.get("active_revision_id")
+        baseline_rev = proj.get("baseline_revision_id")
+        revs = [dict(r) for r in db.execute(
+            "SELECT * FROM v2_revisions WHERE project_id=? ORDER BY created_at",
+            (project_id,),
+        ).fetchall()]
+        active_code = next((r["revision_code"] for r in revs if r["id"] == active_rev), active_rev)
+        baseline_code = next((r["revision_code"] for r in revs if r.get("is_baseline")), baseline_rev)
+
+        findings_rows = [dict(r) for r in db.execute(
+            "SELECT * FROM v2_findings WHERE project_id=? AND revision_id=? ORDER BY id",
+            (project_id, active_rev or ""),
+        ).fetchall()]
+        cond_map = {
+            r["id"]: dict(r)
+            for r in db.execute("SELECT * FROM v2_conditions WHERE project_id=?", (project_id,)).fetchall()
+        }
+        open_findings = []
+        for f in findings_rows:
+            if f.get("verification_status") == "resolved_by_engineer":
+                continue
+            cond = cond_map.get(f.get("condition_id") or "", {})
+            label = f.get("title") or cond.get("title") or f.get("summary") or f.get("condition_id") or f["id"]
+            disc = f.get("discipline") or cond.get("discipline") or "general"
+            reason = f.get("reason_for_reassessment") or f.get("explanation") or ""
+            open_findings.append({
+                "id": f["id"],
+                "title": label,
+                "discipline": disc,
+                "status": f.get("verification_status", "open"),
+                "reason": reason,
+            })
+
+        sheet_rows = db.execute(
+            "SELECT id, payload FROM project_records WHERE project_id=? AND kind='drawing' ORDER BY updated_at DESC",
+            (project_id,),
+        ).fetchall()
+        saved_sheets: list[str] = []
+        attached_image_b64: str | None = None
+        for sr_row in sheet_rows:
+            try:
+                p = json.loads(sr_row[1])
+                saved_sheets.append(p.get("title", sr_row[0]))
+                if body.attach_sheet_id and sr_row[0] == body.attach_sheet_id:
+                    attached_image_b64 = p.get("image")
+            except Exception:
+                pass
+
+        # Gather citations from findings / documents
+        citations: list[dict[str, Any]] = []
+        docs = [dict(r) for r in db.execute(
+            "SELECT * FROM v2_documents WHERE project_id=? LIMIT 8",
+            (project_id,),
+        ).fetchall()]
+        stale_docs = [
+            d for d in docs
+            if d.get("referenced_revision") and active_code and d["referenced_revision"] != active_code
+        ]
+        for d in docs[:6]:
+            citations.append({
+                "doc_id": d["id"],
+                "title": d["title"],
+                "page": 1,
+                "label": f"{d['title']} ({d.get('referenced_revision') or 'ref'})",
+            })
+
+    # Pull changes & community impact safely if active revision has geometry
+    changes_list: list[dict[str, Any]] = []
+    impact_summary: dict[str, str] = {}
+    try:
+        chg = get_changes(project_id)
+        for ch in chg.get("changes", [])[:8]:
+            changes_list.append({
+                "element": ch.get("element_name") or ch.get("element_id"),
+                "undeclared": bool(ch.get("undeclared")),
+                "summary": ch.get("summary") or ch.get("description") or "",
+            })
+    except Exception:
+        pass
+    try:
+        imp = get_community_impact(project_id)
+        for key in ("pedestrian_connectivity", "accessibility", "utilities", "emergency_access"):
+            blk = imp.get(key)
+            if isinstance(blk, dict):
+                impact_summary[key.replace("_", " ").title()] = f"{blk.get('status', '')} — {blk.get('summary', '')}"
+    except Exception:
+        pass
+
+    ctx = {
+        "project_id": project_id,
+        "project_name": proj["name"],
+        "location": proj.get("location", ""),
+        "active_revision": active_code,
+        "baseline_revision": baseline_code,
+        "changes": changes_list,
+        "open_findings": open_findings,
+        "stale_documents": stale_docs,
+        "saved_sheets": saved_sheets,
+        "impact_summary": impact_summary,
+        "citations": citations,
+    }
+    return run_copilot_chat(
+        ctx=ctx,
+        message=body.message,
+        history=body.history,
+        provider=body.provider,
+        lang=body.lang,
+        attached_image_b64=attached_image_b64,
+    )
+
+
+@router.post("/projects/{project_id}/analyze-image")
+async def analyze_image_endpoint(
+    project_id: str,
+    file: UploadFile = File(...),
+    provider: str = Form("auto"),
+    page_number: int = Form(1),
+):
+    from .vision_and_chat import analyze_drawing_image
+
+    with _db() as db:
+        _require_project(db, project_id)
+    data = await file.read()
+    if not data:
+        raise HTTPException(400, "Uploaded file is empty.")
+    try:
+        return analyze_drawing_image(data, file.filename or "drawing.png", provider=provider, page_number=page_number)
+    except Exception as exc:
+        raise HTTPException(422, f"Unable to analyze drawing image: {exc}") from exc
+
+
+@router.post("/projects/{project_id}/red-cloud-export")
+def red_cloud_export(project_id: str, body: RedCloudDiffBody):
+    from .vision_and_chat import generate_red_cloud_diff
+
+    if body.baseline == body.current:
+        raise HTTPException(422, "Select two different sheets to generate a Red-Cloud diff.")
+    with _db() as db:
+        _require_project(db, project_id)
+        sheets = {
+            r[0]: json.loads(r[1])
+            for r in db.execute(
+                "SELECT id, payload FROM project_records WHERE project_id=? AND kind='drawing' AND id IN (?,?)",
+                (project_id, body.baseline, body.current),
+            )
+        }
+    if len(sheets) != 2:
+        raise HTTPException(404, "Selected sheets were not found in this project.")
+    try:
+        current = sheets[body.current]
+        manual = None
+        if current.get("reference") == body.baseline and current.get("registration"):
+            try:
+                manual = json.loads(current["registration"])
+            except (ValueError, TypeError):
+                manual = None
+        return generate_red_cloud_diff(
+            sheets[body.baseline],
+            current,
+            max_clouds=body.max_clouds,
+            manual=manual,
+        )
+    except Exception as exc:
+        from .sheet_review import ALIGN
+        raise HTTPException(422, ALIGN if str(exc) == ALIGN else f"Red-cloud generation failed: {exc}") from exc
+
+
+@router.post("/projects/{project_id}/pack-intake")
+async def pack_intake(project_id: str, files: list[UploadFile] = File(...)):
+    from .vision_and_chat import scan_submission_pack
+
+    with _db() as db:
+        proj = dict(_require_project(db, project_id))
+        active_rev = proj.get("active_revision_id")
+        baseline_rev = proj.get("baseline_revision_id")
+        revs = [dict(r) for r in db.execute(
+            "SELECT id, revision_code FROM v2_revisions WHERE project_id=?", (project_id,)
+        ).fetchall()]
+        active_code = next((r["revision_code"] for r in revs if r["id"] == active_rev), active_rev or "R02")
+        baseline_code = next((r["revision_code"] for r in revs if r["id"] == baseline_rev), baseline_rev)
+
+    loaded: list[tuple[str, bytes]] = []
+    for f in files[:20]:
+        content = await f.read()
+        if content:
+            loaded.append((f.filename or "document", content))
+    if not loaded:
+        raise HTTPException(400, "No readable files were uploaded.")
+    return scan_submission_pack(loaded, active_revision=active_code, baseline_revision=baseline_code)
+
+
+
