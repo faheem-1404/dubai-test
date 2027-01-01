@@ -174,7 +174,7 @@ export function ImageAndCloudTools({ projectId }: { projectId: string }) {
       <section className="pl-card no-translate" dir={isAr ? 'rtl' : 'ltr'}>
         <div className="pl-card-head">
           <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-            <ScanSearch size={18} color="#2156d9" />
+            <ScanSearch size={18} color="#0f6e53" />
             {isAr ? 'محلل مخططات PNG / JPEG والجدول التعريفي' : 'PNG / JPEG Drawing & Title-Block Analyzer'}
           </h3>
           <span className="pl-badge neutral">{isAr ? 'محلي + Gemini Vision' : 'Local + Optional Vision'}</span>
@@ -271,7 +271,7 @@ export function ImageAndCloudTools({ projectId }: { projectId: string }) {
                 ? 'احفظ لوحتين في عارض المخططات أعلاه أولاً (مثل المخطط الأصلي والمعدّل) ثم انقر على تحديث.'
                 : 'Save at least two sheets in the Drawing viewer above (e.g. Original + Revised), then click Refresh.'}
             </span>
-            <button type="button" className="pl-btn sm" onClick={() => loadSheets()} style={{ marginInlineStart: 'auto' }}>
+            <button type="button" className="pl-btn sm" onClick={() => loadSheets()} style={{ marginInlineStart: 'auto', whiteSpace: 'nowrap', flexShrink: 0 }}>
               {isAr ? 'تحديث' : 'Refresh'}
             </button>
           </div>

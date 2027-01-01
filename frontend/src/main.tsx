@@ -1,6 +1,6 @@
 import React,{useState,useEffect} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Layers,Folder,House,Files,ListChecks,Route,GitBranch,SquareCheck,History,Printer,Settings,Menu,BookOpen,Languages} from 'lucide-react'
+import {Layers,Folder,House,Files,ListChecks,Route,GitBranch,SquareCheck,History,Printer,Settings,Menu} from 'lucide-react'
 import {Project} from './Project'
 import {ProjectLibrary} from './features/ProjectLibrary'
 import {PlainEnglishBanner} from './components/PlainEnglishGuide'
@@ -18,7 +18,7 @@ class Boundary extends React.Component<React.PropsWithChildren,{failed:boolean}>
  render(){return this.state.failed?<section role="alert"><h2>Unable to display this view</h2><button className="pl-btn" onClick={()=>location.reload()}>Reload</button></section>:this.props.children}
 }
 function App(){
- const {lang,isAr,toggleLang}=useLang()
+ const {isAr}=useLang()
  const [path,route]=useState(location.hash),[small,toggle]=useState(false)
  const [simpleMode,setSimpleMode]=useState(()=>{try{return localStorage.getItem('plotline.simpleGuide')==='1'}catch{return false}})
  const toggleSimple=()=>{setSimpleMode(v=>{const next=!v;try{localStorage.setItem('plotline.simpleGuide',next?'1':'0')}catch{};return next})}
@@ -42,15 +42,8 @@ function App(){
  <aside className="rail"><a href="#projects" className="logo" aria-label="Plotline"><Layers size={28}/><span>Plotline</span></a>
  <nav><a href="#projects" title="Projects"><Folder/><span>Projects</span></a>
  <hr/>{pages.map(([key,name,Icon])=><a key={key} title={name} className={key===tab?'active':''} href={'#/'+id+'/'+key}><Icon/><span>{name}</span></a>)}
- <hr/>
- <button type="button" title="Simple Guide — Plain English" onClick={toggleSimple} aria-pressed={simpleMode} style={{width:'100%',display:'flex',alignItems:'center',gap:12,padding:12,borderRadius:9,border:'1px solid '+(simpleMode?'#e2a86b':'#343c47'),background:simpleMode?'#0f6e53':'transparent',color:simpleMode?'#fff':'#d7dde6',cursor:'pointer',fontSize:15,fontWeight:600,textAlign:isAr?'right':'left',marginBottom:8}}>
-   <BookOpen size={20} style={{flexShrink:0}}/><span>{simpleMode?'Simple Guide: ON':'Simple Guide'}</span>
- </button>
- <button type="button" className="no-translate" title={isAr?'Switch to English':'التبديل إلى العربية (دبي)'} onClick={toggleLang} aria-pressed={isAr} style={{width:'100%',display:'flex',alignItems:'center',gap:12,padding:12,borderRadius:9,border:'1px solid '+(isAr?'#e2a86b':'#343c47'),background:isAr?'#c67c3b':'transparent',color:isAr?'#fff':'#d7dde6',cursor:'pointer',fontSize:15,fontWeight:600,textAlign:isAr?'right':'left'}}>
-   <Languages size={20} style={{flexShrink:0}}/><span>{lang==='ar'?'English (EN)':'العربية (دبي)'}</span>
- </button>
  </nav></aside>
  <div className="stage"><header className="crumb"><button aria-label="Toggle navigation" onClick={()=>toggle(!small)}><Menu/></button><a href="#projects">Workspace</a> / <strong>{title}</strong>{id&&tab!=='workspace'&&<a className="pl-btn" style={{marginInlineStart:'auto'}} href={'#/'+id+'/workspace'}>Drawings</a>}</header>
- <main>{simpleMode&&<PlainEnglishBanner tab={tab} onClose={toggleSimple}/>}<Boundary key={path}><Project key={id} id={id} tab={tab} setTab={name=>location.hash='/'+id+'/'+name}/></Boundary></main></div></div></div>
+ <main>{simpleMode&&<PlainEnglishBanner tab={tab} onClose={toggleSimple}/>}<Boundary key={id}><Project key={id} id={id} tab={tab} setTab={name=>location.hash='/'+id+'/'+name}/></Boundary></main></div></div></div>
 }
 createRoot(document.getElementById('root')!).render(<LangProvider><App/></LangProvider>)

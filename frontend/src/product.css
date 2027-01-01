@@ -24,6 +24,7 @@ html,body{font-size:16px;line-height:1.55;background:var(--bg);color:var(--ink)}
 .product h3,.product .pl-card-head h3{font-size:19px}
 .product p{color:var(--ink-muted);font-size:16px}
 .product .pl-btn,.product input,.product select,.product textarea,.tabs button,.rowlink{font:inherit;font-size:16px;min-height:44px;max-width:100%}
+input[type="range"]{accent-color:var(--accent);cursor:pointer}
 .product .pl-btn{font-weight:600;padding:10px 17px;border-radius:8px;text-decoration:none;white-space:normal}
 .product .pl-btn.primary{background:var(--accent);color:white}
 .product .pl-btn svg{width:19px;height:19px}

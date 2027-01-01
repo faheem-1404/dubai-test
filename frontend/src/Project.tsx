@@ -195,17 +195,9 @@ return <div className={'view-'+tab}>
             </div>
           )}
 
-{!workspace ? (error?null:<p>Loading project…</p>) : <div>
-{workspace.active_revision&&tab!=='workspace'&&<details className="sheet no-print"><summary>Ask Plotline</summary>
-<form className="tools" onSubmit={e=>{e.preventDefault();runReview(question.trim())}}>
-<input className="pl-input" aria-label="Project question" placeholder="Ask about the active revision" value={question} onChange={e=>ask(e.target.value)}/>
-{modelOptions}
-<button className="pl-btn primary" disabled={busy}>Run review</button></form>
-{job&&<><p>{job.status} · {job.events.length} review events</p>
-{['queued','running'].includes(job.status)&&<button className="pl-btn" onClick={()=>void api('/api/v2/projects/'+id+'/agent/jobs/'+job.id+'/cancel',{method:'POST'}).catch(e=>setError(String(e)))}>Cancel review</button>}</>}
-{agentRuns.filter(r=>r.revision_id===workspace.active_revision?.id).slice(0,1).map(run=><div key={run.id}><strong>{run.goal}</strong><p>{run.final_assessment?.outcome}</p><details><summary>Review steps</summary>{run.steps.map(step=><p key={step.step}>{step.summary}</p>)}</details><button className="pl-btn" onClick={()=>setTab('workspace')}>Inspect drawings</button></div>)}</details>}
+{!workspace ? (error?null:<div className="pl-card" style={{display:'flex',alignItems:'center',gap:12,padding:24}}><LoaderCircle size={20} className="pl-spin" color="#0f6e53"/><span>Loading project workspace…</span></div>) : <div>
 {tab==='overview' && <OverviewView workspace={workspace} onNavigate={setTab} changes={changes}/>}
-{tab==='workspace' && <><Sheets id={id} onRefresh={()=>void act(()=>refreshAll())}/><ImageAndCloudTools projectId={id}/></>}
+{tab==='workspace' && <Sheets id={id} onRefresh={()=>void act(()=>refreshAll())}/>}
 {workspace && <CopilotChat workspace={workspace} onOpenDoc={(docId, title, page = 1) => setPdfModal({ id: docId, title, page })} />}
 {tab==='coordination' && <Register id={id} kind="issue"/>}
 {tab==='dna' && <Register key={conditions.map(c=>c.id+':'+c.verification_state).join(',')} id={id} kind="requirement"  onSaved={()=>void act(()=>refreshAll())}/>}
@@ -311,6 +303,7 @@ return <div className={'view-'+tab}>
                   })}
                 />
               )}
+              {tab === 'workspace' && <ImageAndCloudTools projectId={id} />}
 
               {tab === 'dna' && (
                 <ApprovalDnaView
