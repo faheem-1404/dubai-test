@@ -24,7 +24,7 @@ API_VERSION = "7"
 _sync_lock = threading.RLock()
 _last_remote_marker: str | None = None
 _last_check_ts: float = 0.0
-_MIN_CHECK_INTERVAL_S = 0.25
+_MIN_CHECK_INTERVAL_S = 3.0
 _last_pull_status: dict[str, Any] = {"synced": False, "reason": "not_run"}
 _last_push_status: dict[str, Any] = {"synced": False, "reason": "not_run"}
 

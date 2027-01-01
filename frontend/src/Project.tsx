@@ -29,25 +29,41 @@ import {Register, Sheets, Downloads} from './Records';
 import {useLang} from './i18n';
 import {CopilotChat} from './components/CopilotChat';
 import {ImageAndCloudTools} from './components/ImageAndCloudTools';
+
+const projectCache = new Map<string, {
+  workspace: V2Workspace;
+  changes: ChangesResponse | null;
+  conditions: ApprovalCondition[];
+  dependencyPaths: any[];
+  hasHistoricalCorrespondence: boolean;
+  staleDocs: any[];
+  impact: CommunityImpactResponse | null;
+  agentRuns: AgentRun[];
+  memory: any;
+  regulatory: any;
+  scenario: ScenarioResult | null;
+}>();
+
 export function Project({id,tab,setTab}:{id:string;tab:string;setTab:(s:string)=>void}) {
 const {lang,setLang}=useLang();
 const activeProjectId=id;
+const cached = projectCache.get(id);
 
 const alive=useRef(true);
 useEffect(()=>{alive.current=true;return ()=>{alive.current=false;refreshSeqRef.current++}},[]);
   const [job, setJob] = useState<InvestigationJob | null>(null);
   const pollingJob = useRef<string | null>(null);
-  const [workspace, setWorkspace] = useState<V2Workspace | null>(null);
-  const [changes, setChanges] = useState<ChangesResponse | null>(null);
-  const [conditions, setConditions] = useState<ApprovalCondition[]>([]);
-  const [dependencyPaths, setDependencyPaths] = useState<any[]>([]);
-  const [hasHistoricalCorrespondence, setHasHistoricalCorrespondence] = useState<boolean>(false);
-  const [staleDocs, setStaleDocs] = useState<any[]>([]);
-  const [impact, setImpact] = useState<CommunityImpactResponse | null>(null);
-  const [scenario, setScenario] = useState<ScenarioResult | null>(null);
-  const [agentRuns, setAgentRuns] = useState<AgentRun[]>([]);
-  const [memory, setMemory] = useState<any>(null);
-  const [regulatory, setRegulatory] = useState<any>(null);
+  const [workspace, setWorkspace] = useState<V2Workspace | null>(cached?.workspace ?? null);
+  const [changes, setChanges] = useState<ChangesResponse | null>(cached?.changes ?? null);
+  const [conditions, setConditions] = useState<ApprovalCondition[]>(cached?.conditions ?? []);
+  const [dependencyPaths, setDependencyPaths] = useState<any[]>(cached?.dependencyPaths ?? []);
+  const [hasHistoricalCorrespondence, setHasHistoricalCorrespondence] = useState<boolean>(cached?.hasHistoricalCorrespondence ?? false);
+  const [staleDocs, setStaleDocs] = useState<any[]>(cached?.staleDocs ?? []);
+  const [impact, setImpact] = useState<CommunityImpactResponse | null>(cached?.impact ?? null);
+  const [scenario, setScenario] = useState<ScenarioResult | null>(cached?.scenario ?? null);
+  const [agentRuns, setAgentRuns] = useState<AgentRun[]>(cached?.agentRuns ?? []);
+  const [memory, setMemory] = useState<any>(cached?.memory ?? null);
+  const [regulatory, setRegulatory] = useState<any>(cached?.regulatory ?? null);
   const [benchmark, setBenchmark] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -57,20 +73,33 @@ useEffect(()=>{alive.current=true;return ()=>{alive.current=false;refreshSeqRef.
 
   async function refreshAll(targetId?: string) {
     const seq = ++refreshSeqRef.current;
-const pid=id, failures:string[]=[];
-const failed=<T,>(name:string,value:T)=>(e:Error)=>{failures.push(name+' unavailable ('+e.message+')');return value};
-    const [ws, chg, dna, imp, runs, mem, reg, scns] = await Promise.all([
-      api<V2Workspace>(`/api/v2/projects/${pid}`),
-      api<ChangesResponse>(`/api/v2/projects/${pid}/changes`).catch(failed('Changes', null)),
-      api<{ conditions: ApprovalCondition[]; dependency_paths?: any[]; has_historical_correspondence?: boolean; stale_supporting_documents: any[] }>(`/api/v2/projects/${pid}/approval-dna`).catch(failed('Requirements', ({ conditions: [], dependency_paths: [], has_historical_correspondence: false, stale_supporting_documents: [] }))),
-      api<CommunityImpactResponse>(`/api/v2/projects/${pid}/community-impact`).catch(failed('Impact', null)),
-      api<AgentRun[]>(`/api/v2/projects/${pid}/agent/runs`).catch(failed('Investigations', [])),
-      api<any>(`/api/v2/projects/${pid}/memory`).catch(failed('History', null)),
-      api<any>('/api/v2/regulatory').catch(failed('Regulations', null)),
-      api<ScenarioResult[]>(`/api/v2/projects/${pid}/scenarios`).catch(failed('Alternatives', [])),
-    ]);
+    const pid = targetId || id;
+    const failures: string[] = [];
+    const failed = <T,>(name: string, value: T) => (e: Error) => {
+      failures.push(name + ' unavailable (' + e.message + ')');
+      return value;
+    };
+
+    // Phase 1: Render page IMMEDIATELY as soon as primary workspace loads (no waiting on all 8 endpoints!)
+    const wsPromise = api<V2Workspace>(`/api/v2/projects/${pid}`);
+    const chgPromise = api<ChangesResponse>(`/api/v2/projects/${pid}/changes`).catch(failed('Changes', null));
+    const dnaPromise = api<{ conditions: ApprovalCondition[]; dependency_paths?: any[]; has_historical_correspondence?: boolean; stale_supporting_documents: any[] }>(`/api/v2/projects/${pid}/approval-dna`).catch(failed('Requirements', { conditions: [], dependency_paths: [], has_historical_correspondence: false, stale_supporting_documents: [] }));
+    const impPromise = api<CommunityImpactResponse>(`/api/v2/projects/${pid}/community-impact`).catch(failed('Impact', null));
+    const runsPromise = api<AgentRun[]>(`/api/v2/projects/${pid}/agent/runs`).catch(failed('Investigations', []));
+    const memPromise = api<any>(`/api/v2/projects/${pid}/memory`).catch(failed('History', null));
+    const regPromise = api<any>('/api/v2/regulatory').catch(failed('Regulations', null));
+    const scnsPromise = api<ScenarioResult[]>(`/api/v2/projects/${pid}/scenarios`).catch(failed('Alternatives', []));
+
+    const ws = await wsPromise;
     if (seq !== refreshSeqRef.current) return;
     setWorkspace(ws);
+
+    // Phase 2: Hydrate remaining tabs in parallel without blocking initial paint
+    const [chg, dna, imp, runs, mem, reg, scns] = await Promise.all([
+      chgPromise, dnaPromise, impPromise, runsPromise, memPromise, regPromise, scnsPromise,
+    ]);
+    if (seq !== refreshSeqRef.current) return;
+    const matchedScenario = scns.find(s => s.base_revision_id === ws.active_revision?.id) ?? null;
     setChanges(chg);
     setConditions(dna.conditions || []);
     setDependencyPaths(dna.dependency_paths || []);
@@ -80,7 +109,20 @@ const failed=<T,>(name:string,value:T)=>(e:Error)=>{failures.push(name+' unavail
     setAgentRuns(runs);
     setMemory(mem);
     setRegulatory(reg);
-    setScenario(scns.find(s => s.base_revision_id === ws.active_revision?.id) ?? null);
+    setScenario(matchedScenario);
+    projectCache.set(pid, {
+      workspace: ws,
+      changes: chg,
+      conditions: dna.conditions || [],
+      dependencyPaths: dna.dependency_paths || [],
+      hasHistoricalCorrespondence: Boolean(dna.has_historical_correspondence),
+      staleDocs: dna.stale_supporting_documents || [],
+      impact: imp,
+      agentRuns: runs,
+      memory: mem,
+      regulatory: reg,
+      scenario: matchedScenario,
+    });
     const missingProject = failures.some(f => f.includes('not found'));
     setError(
       missingProject

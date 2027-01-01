@@ -60,11 +60,14 @@ const DUBAI_RULES = [
   },
 ];
 
+const libraryCache: Record<string, ProjectListItem[]> = {};
+
 export function ProjectLibrary({ archived }: { archived: boolean }) {
   const { isAr } = useLang();
-  const [list, set] = useState<ProjectListItem[]>([]);
+  const cacheKey = String(archived);
+  const [list, set] = useState<ProjectListItem[]>(() => libraryCache[cacheKey] || []);
   const [err, error] = useState('');
-  const [loading, load] = useState(true);
+  const [loading, load] = useState(() => !libraryCache[cacheKey]);
   const [query, search] = useState('');
   const [grid, layout] = useState(true);
   const [sort, order] = useState('recent');
@@ -74,10 +77,13 @@ export function ProjectLibrary({ archived }: { archived: boolean }) {
   const [infoTab, setInfoTab] = useState<'projects' | 'about' | 'demo' | 'guide'>('projects');
 
   const refresh = () => {
-    load(true);
+    if (!libraryCache[cacheKey]) load(true);
     error('');
     api<ProjectListItem[]>('/api/v2/projects?archived=' + archived)
-      .then(set)
+      .then(rows => {
+        libraryCache[cacheKey] = rows;
+        set(rows);
+      })
       .catch(e => error(e.message))
       .finally(() => load(false));
   };
