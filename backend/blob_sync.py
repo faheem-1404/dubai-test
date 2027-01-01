@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 BLOB_API_BASE = "https://blob.vercel-storage.com"
-SNAPSHOT_PATH = "plotline-state/snapshot.tar.gz"
+SNAPSHOT_PREFIX = "plotline-state/snap-"
 API_VERSION = "7"
 
 _sync_lock = threading.RLock()
@@ -132,20 +132,21 @@ def pull_if_newer(
         try:
             resp = http.get(
                 BLOB_API_BASE,
-                params={"prefix": SNAPSHOT_PATH, "limit": "5"},
-                headers=_headers(),
+                params={"prefix": SNAPSHOT_PREFIX, "limit": "50"},
+                headers=_headers({"cache-control": "no-cache"}),
             )
             _last_check_ts = time.monotonic()
             if resp.status_code != 200:
                 _last_pull_status = {"synced": False, "reason": f"list_http_{resp.status_code}"}
                 return _last_pull_status
-            blobs = resp.json().get("blobs") or []
-            target = next((b for b in blobs if b.get("pathname") == SNAPSHOT_PATH), None)
-            if not target:
+            blobs = [b for b in (resp.json().get("blobs") or []) if str(b.get("pathname", "")).startswith(SNAPSHOT_PREFIX)]
+            if not blobs:
                 _last_pull_status = {"synced": False, "reason": "no_remote_snapshot"}
                 return _last_pull_status
+            blobs.sort(key=lambda b: str(b.get("pathname", "")), reverse=True)
+            target = blobs[0]
 
-            marker = f"{target.get('uploadedAt') or ''}:{target.get('size') or ''}:{target.get('etag') or ''}"
+            marker = str(target.get("pathname") or "")
             if not force and marker == _last_remote_marker and (data_dir / "plotline.sqlite3").is_file():
                 _last_pull_status = {"synced": False, "reason": "up_to_date", "marker": marker}
                 return _last_pull_status
@@ -154,7 +155,7 @@ def pull_if_newer(
             if not dl_url:
                 _last_pull_status = {"synced": False, "reason": "missing_url"}
                 return _last_pull_status
-            dl = http.get(dl_url, headers={"Authorization": f"Bearer {_token()}"})
+            dl = http.get(dl_url, headers={"Authorization": f"Bearer {_token()}", "Cache-Control": "no-cache"})
             if dl.status_code != 200:
                 _last_pull_status = {"synced": False, "reason": f"download_http_{dl.status_code}"}
                 return _last_pull_status
@@ -172,7 +173,7 @@ def pull_if_newer(
 
 
 def push_snapshot(data_dir: Path, *, client: httpx.Client | None = None) -> dict[str, Any]:
-    """Push the local SQLite database + PDFs snapshot to Vercel Blob."""
+    """Push an immutable timestamped SQLite + PDFs snapshot to Vercel Blob (zero CDN staleness)."""
     global _last_remote_marker, _last_check_ts, _last_push_status
     if not is_blob_enabled():
         _last_push_status = {"synced": False, "reason": "disabled"}
@@ -180,6 +181,7 @@ def push_snapshot(data_dir: Path, *, client: httpx.Client | None = None) -> dict
 
     with _sync_lock:
         payload = _build_snapshot_bytes(data_dir)
+        snap_name = f"{SNAPSHOT_PREFIX}{int(time.time() * 1000):013d}.tar.gz"
         owns_client = client is None
         http = client or httpx.Client(timeout=25.0)
         try:
@@ -191,7 +193,7 @@ def push_snapshot(data_dir: Path, *, client: httpx.Client | None = None) -> dict
                 "x-vercel-blob-access": "private",
             })
             resp = http.put(
-                f"{BLOB_API_BASE}/{SNAPSHOT_PATH}",
+                f"{BLOB_API_BASE}/{snap_name}",
                 content=payload,
                 headers=put_headers,
             )
@@ -199,17 +201,35 @@ def push_snapshot(data_dir: Path, *, client: httpx.Client | None = None) -> dict
             if resp.status_code == 400 and "public store" in resp.text.lower():
                 put_headers["x-vercel-blob-access"] = "public"
                 resp = http.put(
-                    f"{BLOB_API_BASE}/{SNAPSHOT_PATH}",
+                    f"{BLOB_API_BASE}/{snap_name}",
                     content=payload,
                     headers=put_headers,
                 )
             if resp.status_code not in (200, 201):
                 _last_push_status = {"synced": False, "reason": f"put_http_{resp.status_code}", "detail": resp.text[:160]}
                 return _last_push_status
-            meta = resp.json() if resp.content else {}
-            _last_remote_marker = f"{meta.get('uploadedAt') or ''}:{len(payload)}:{meta.get('etag') or ''}"
+            _last_remote_marker = snap_name
             _last_check_ts = time.monotonic()
-            _last_push_status = {"synced": True, "direction": "push", "bytes": len(payload)}
+            _last_push_status = {"synced": True, "direction": "push", "bytes": len(payload), "marker": snap_name}
+
+            # Best-effort cleanup: keep only the newest 3 snapshots so Blob storage stays tiny
+            try:
+                ls = http.get(BLOB_API_BASE, params={"prefix": SNAPSHOT_PREFIX, "limit": "50"}, headers=_headers())
+                if ls.status_code == 200:
+                    all_snaps = sorted(
+                        [b for b in (ls.json().get("blobs") or []) if str(b.get("pathname", "")).startswith(SNAPSHOT_PREFIX)],
+                        key=lambda b: str(b.get("pathname", "")),
+                        reverse=True,
+                    )
+                    stale_urls = [b["url"] for b in all_snaps[3:] if b.get("url")]
+                    if stale_urls:
+                        http.post(
+                            f"{BLOB_API_BASE}/delete",
+                            json={"urls": stale_urls},
+                            headers=_headers({"content-type": "application/json"}),
+                        )
+            except Exception:
+                pass
             return _last_push_status
         except Exception as exc:
             _last_push_status = {"synced": False, "reason": f"error:{type(exc).__name__}"}
