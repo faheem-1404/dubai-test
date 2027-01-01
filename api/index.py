@@ -35,10 +35,12 @@ def storage_status():
 
 @app.middleware("http")
 async def vercel_blob_persistence(request: Request, call_next):
+    is_write_or_post = request.method in ("POST", "PUT", "PATCH", "DELETE")
     if is_blob_enabled() and request.url.path.startswith("/api/"):
-        pull_if_newer(DATA_DIR)
+        # Always check remote Blob marker before any POST/PUT/PATCH/DELETE to prevent stale-container 404s or lost writes
+        pull_if_newer(DATA_DIR, force_check=is_write_or_post)
     response = await call_next(request)
-    # If a warm container missed a brand-new project due to cache interval, force-pull and retry once
+    # If a warm container missed a brand-new project on GET due to cache interval, force-pull and retry once
     if (
         is_blob_enabled()
         and request.method == "GET"
@@ -51,7 +53,7 @@ async def vercel_blob_persistence(request: Request, call_next):
     if (
         is_blob_enabled()
         and request.url.path.startswith("/api/")
-        and request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and is_write_or_post
         and 200 <= response.status_code < 400
     ):
         push_snapshot(DATA_DIR)

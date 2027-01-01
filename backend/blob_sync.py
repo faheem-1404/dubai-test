@@ -109,7 +109,13 @@ def _extract_snapshot_bytes(data_dir: Path, raw: bytes) -> None:
         (data_dir / sidecar).unlink(missing_ok=True)
 
 
-def pull_if_newer(data_dir: Path, *, force: bool = False, client: httpx.Client | None = None) -> dict[str, Any]:
+def pull_if_newer(
+    data_dir: Path,
+    *,
+    force: bool = False,
+    force_check: bool = False,
+    client: httpx.Client | None = None,
+) -> dict[str, Any]:
     """Pull the latest snapshot from Vercel Blob if another container wrote a newer one."""
     global _last_remote_marker, _last_check_ts, _last_pull_status
     if not is_blob_enabled():
@@ -118,7 +124,7 @@ def pull_if_newer(data_dir: Path, *, force: bool = False, client: httpx.Client |
 
     with _sync_lock:
         now = time.monotonic()
-        if not force and _last_remote_marker is not None and (now - _last_check_ts) < _MIN_CHECK_INTERVAL_S:
+        if not force and not force_check and _last_remote_marker is not None and (now - _last_check_ts) < _MIN_CHECK_INTERVAL_S:
             return {"synced": False, "reason": "fresh_cache"}
 
         owns_client = client is None
